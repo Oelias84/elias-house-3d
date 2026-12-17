@@ -58,6 +58,7 @@ body.walk #tools,body.walk .seg{display:none}
 .lb span{display:block;font-weight:400;font-size:12px;color:var(--mute)}
 .lb.on{background:var(--ink);color:#fff}.lb.on span{color:#cfe3de}
 .lb.dim{opacity:.0;pointer-events:none}
+.lb.dm{pointer-events:none;background:#fff;color:var(--acc);border:1.5px solid var(--acc);border-radius:999px;padding:0 8px;font-size:12px;box-shadow:none;line-height:1.5}
 #load{position:fixed;inset:0;display:grid;place-items:center;z-index:9;background:var(--bg);font-weight:500;color:var(--mute);transition:opacity .5s}
 #hint{position:fixed;z-index:4;left:50%;transform:translateX(-50%);bottom:max(84px,calc(env(safe-area-inset-bottom) + 84px));background:#16302bd9;color:#fff;border-radius:999px;padding:8px 16px;font-size:14px;max-width:calc(100vw - 32px);text-align:center;transition:opacity .6s;pointer-events:none}
 body.walk #hint{display:none}
@@ -362,7 +363,31 @@ function buildStorey(key, S){
     hi.position.set((x0+x1)/2, r.l+0.03, (z0+z1)/2); hi.visible = false; grp.add(hi);
     roomMeshes.push({room:r, mesh:hi, key});
   }
-  storeys[key] = {grp, full, cut, glassFull, glassCut, frameFull, frameCut, ceil, S, stairs:st};
+  // dimension lines (width along the north wall, length along the west wall, height in a corner)
+  const dims = new THREE.Group(); grp.add(dims);
+  for (const r of S.rooms) {
+    const [x0, z0, x1, z1] = r.r, y = r.l + 0.04, o = 0.3;
+    dimLine([x0, y, z0+o], [x1, y, z0+o], [0, 0, 1], (x1-x0).toFixed(2) + ' מ׳', dims, key);
+    dimLine([x0+o, y, z0], [x0+o, y, z1], [1, 0, 0], (z1-z0).toFixed(2) + ' מ׳', dims, key);
+    const cx = (x0+x1)/2, cz = (z0+z1)/2;
+    const ys = ((key === 'g' ? M.g.ceil : M.g.slabs) || []).filter(b => b[0] <= cx && cx <= b[2] && b[1] <= cz && cz <= b[3] && b[4] > r.l).map(b => b[4]);
+    if (ys.length) { const top = Math.min(...ys); dimLine([x1-o, r.l, z0+o], [x1-o, top, z0+o], [1, 0, 0], 'גובה ' + (top - r.l).toFixed(2) + ' מ׳', dims, key); }
+  }
+  storeys[key] = {grp, full, cut, glassFull, glassCut, frameFull, frameCut, ceil, S, stairs:st, dims};
+}
+const dimDefs = [];   // dimension texts, drawn as HTML pills by the label loop
+const DIM_MAT = new THREE.MeshBasicMaterial({color:0x0d6b5e, depthTest:false, transparent:true});
+const DIM_GEO = new THREE.BoxGeometry(1, 1, 1);
+function dimLine(a, b, n, txt, parent, key){
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), N = new THREE.Vector3(...n).multiplyScalar(0.09);
+  const T = B.clone().sub(A).normalize().multiplyScalar(0.13), H = N.clone().multiplyScalar(0.5), pts = [A, B];
+  for (const [P, s] of [[A, 1], [B, -1]]) { const Q = P.clone().addScaledVector(T, s);   // end stop + arrowhead pointing outward
+    pts.push(P.clone().sub(N), P.clone().add(N), P, Q.clone().add(H), P, Q.clone().sub(H)); }
+  for (let i = 0; i < pts.length; i += 2) {   // each segment as a thin bar so it reads at any zoom
+    const P = pts[i], Q = pts[i+1], m = new THREE.Mesh(DIM_GEO, DIM_MAT);
+    m.scale.set(0.022, 0.022, P.distanceTo(Q)); m.position.copy(P).add(Q).multiplyScalar(0.5); m.lookAt(Q); m.renderOrder = 10; parent.add(m);
+  }
+  dimDefs.push({key, txt, p:A.clone().add(B).multiplyScalar(0.5)});
 }
 function shrinkGlass(g){ const [x0, z0, x1, z1, y0, y1] = g; const vert = (z1-z0) > (x1-x0);
   return vert ? [(x0+x1)/2-0.012, z0, (x0+x1)/2+0.012, z1, y0, y1] : [x0, (z0+z1)/2-0.012, x1, (z0+z1)/2+0.012, y0, y1]; }
@@ -377,22 +402,15 @@ base.rotation.x = -Math.PI/2; base.position.y = -2.12; base.receiveShadow = true
 
 // ---------- labels ----------
 const labelsEl = $('labels'); const labels = [];
-// room size from its outline; height = underside of the ceiling (ground) or ground slab (basement) above the room's floor
-function roomDims(rm){
-  const r = rm.room, [x0, z0, x1, z1] = r.r, cx = (x0+x1)/2, cz = (z0+z1)/2;
-  const over = (rm.key === 'g' ? M.g.ceil : M.g.slabs) || [];
-  const ys = over.filter(b => b[0] <= cx && cx <= b[2] && b[1] <= cz && cz <= b[3] && b[4] > r.l).map(b => b[4]);
-  const f = n => n.toFixed(2);
-  return {wl: '\u2066' + f(x1-x0) + ' × ' + f(z1-z0) + '\u2069 מ׳', h: ys.length ? 'גובה ' + f(Math.min(...ys) - r.l) + ' מ׳' : ''};
-}
 for (const rm of roomMeshes) {
   const r = rm.room; const el = document.createElement('div'); el.className = 'lb';
   el.textContent = r.n;
-  { const d = roomDims(rm), s = document.createElement('span'); s.textContent = [d.wl, d.h].filter(Boolean).join(' · '); el.appendChild(s); }
+  if (r.a) { const s = document.createElement('span'); s.textContent = r.a.toLocaleString('he-IL', {maximumFractionDigits:1}) + ' מ״ר'; el.appendChild(s); }
   el.addEventListener('click', e => { e.stopPropagation(); select(rm); });
   labelsEl.appendChild(el);
   labels.push({rm, el, p:new THREE.Vector3((r.r[0]+r.r[2])/2, r.l+0.9, (r.r[1]+r.r[3])/2)});
 }
+const dimLabels = dimDefs.map(d => { const el = document.createElement('div'); el.className = 'lb dm'; el.textContent = d.txt; labelsEl.appendChild(el); return {key:d.key, el, p:d.p}; });
 const lvlTxt = l => l === 0 ? '±0.00' : (l > 0 ? '+' : '−') + Math.abs(l).toFixed(2);
 let selected = null, cardTimer;
 function select(rm){
@@ -401,7 +419,7 @@ function select(rm){
   labelsSorted = labels.slice().sort((a, b) => (b.rm === rm) - (a.rm === rm) || (b.rm.room.a || 4) - (a.rm.room.a || 4));
   for (const L of labels) L.el.classList.toggle('on', L.rm === rm);
   $('c-n').textContent = rm.room.n2 || rm.room.n;
-  $('c-d').textContent = [rm.key === 'g' ? 'קומת קרקע' : 'מרתף', 'מפלס ' + lvlTxt(rm.room.l), roomDims(rm).wl, roomDims(rm).h].filter(Boolean).join(' · ');
+  $('c-d').textContent = [rm.key === 'g' ? 'קומת קרקע' : 'מרתף', 'מפלס ' + lvlTxt(rm.room.l), rm.room.a ? rm.room.a.toLocaleString('he-IL') + ' מ״ר (בקירוב)' : ''].filter(Boolean).join(' · ');
   $('card').classList.add('show'); clearTimeout(cardTimer); cardTimer = setTimeout(clearSel, 6000);
 }
 function clearSel(){ if (selected) selected.mesh.visible = false; selected = null; for (const L of labels) L.el.classList.remove('on'); $('card').classList.remove('show'); }
@@ -427,6 +445,11 @@ function applyCut(){
     s.full.visible = !c; s.cut.visible = c; s.glassFull.visible = s.frameFull.visible = !c; s.glassCut.visible = s.frameCut.visible = c;
     if (s.ceil) s.ceil.visible = walking; }
   $('t-cut').setAttribute('aria-pressed', cutOn);
+  applyDims();
+}
+let labelsOn = true;
+function applyDims(){
+  for (const k of ['g', 'b']) storeys[k].dims.visible = labelsOn && !walking && !(floor === 'g' && k === 'b');
 }
 function flyTo(pos, target, ms = 900){
   const p0 = camera.position.clone(), t0 = controls.target.clone(), st = performance.now();
@@ -480,7 +503,7 @@ function topView(){
 }
 for (const k of ['g', 'b', 'a']) $('f-' + k).onclick = () => { floor = k; applyFloor(); homeView(); };
 $('t-cut').onclick = () => { cutOn = !cutOn; applyCut(); };
-$('t-lbl').onclick = () => { const on = document.body.classList.toggle('nolbl'); $('t-lbl').setAttribute('aria-pressed', !on); };
+$('t-lbl').onclick = () => { labelsOn = !labelsOn; document.body.classList.toggle('nolbl', !labelsOn); $('t-lbl').setAttribute('aria-pressed', labelsOn); applyDims(); };
 $('t-top').onclick = () => $('t-top').getAttribute('aria-pressed') === 'true' ? homeView() : topView();
 $('t-home').onclick = homeView;
 
@@ -587,8 +610,8 @@ function frame(){
   renderer.render(scene, camera);
   if (!walking) {
     const placed = [];
-    for (const L of labelsSorted) {
-      const k = L.rm.key; const showK = floor === 'a' || floor === k;
+    for (const L of labelsSorted.concat(dimLabels)) {
+      const k = L.rm ? L.rm.key : L.key; const showK = floor === 'a' || floor === k;
       v.copy(L.p); if (k === 'g') v.y += offs.g; v.project(camera);
       const sx = (v.x*.5+.5)*innerWidth, sy = (-v.y*.5+.5)*innerHeight;
       let vis = showK && v.z < 1 && sx > 10 && sx < innerWidth-10 && sy > 70 && sy < innerHeight-10;
@@ -601,7 +624,7 @@ function frame(){
   }
   requestAnimationFrame(frame);
 }
-for (const L of labels) { L.el.style.left = '0'; L.el.style.top = '0'; }
+for (const L of labels.concat(dimLabels)) { L.el.style.left = '0'; L.el.style.top = '0'; }
 let labelsSorted = labels.slice().sort((a, b) => (b.rm.room.a || 4) - (a.rm.room.a || 4));
 addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 camera.position.set(CENTER.x + 13, 14, CENTER.z + 17); controls.target.copy(CENTER);

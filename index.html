@@ -202,7 +202,7 @@ function cyl(r, h, m, x, y, z, parent, seg = 24){
 }
 
 // ---------- furniture ----------
-const DIRS = {N:Math.PI, S:0, E:-Math.PI/2, W:Math.PI/2};  // facing direction of the item "front"
+const DIRS = {N:Math.PI, S:0, E:Math.PI/2, W:-Math.PI/2};  // facing direction of the item "front"
 function furniture(f, parent){
   const [x0, z0, x1, z1] = f.r, L = f.l;
   const cx = (x0+x1)/2, cz = (z0+z1)/2;
@@ -214,7 +214,7 @@ function furniture(f, parent){
   g.rotation.y = rot + (f.rot ? f.rot*Math.PI/180 : 0);
   const t = f.t;
   if (t === 'bed') {             // head at local -z ("d" = head side) -> treat d as head side
-    g.rotation.y = ({N:0, S:Math.PI, W:-Math.PI/2, E:Math.PI/2})[f.d] || 0;
+    g.rotation.y = ({N:0, S:Math.PI, W:Math.PI/2, E:-Math.PI/2})[f.d] || 0;
     let w = x1-x0, d = z1-z0; if (f.d === 'E' || f.d === 'W') [w, d] = [d, w];
     box(w, 0.28, d, MAT.oakF, 0, 0.14, 0, g);
     box(w-0.04, 0.2, d-0.06, MAT.white, 0, 0.38, 0.02, g);

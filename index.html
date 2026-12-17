@@ -372,6 +372,22 @@ function buildStorey(key, S){
     const ys = ((key === 'g' ? M.g.ceil : M.g.slabs) || []).filter(b => b[0] <= cx && cx <= b[2] && b[1] <= cz && cz <= b[3] && b[4] > r.l).map(b => b[4]);
     if (ys.length) { const top = Math.min(...ys); dimLine([x1-o, r.l, z0+o], [x1-o, top, z0+o], [1, 0, 0], 'H=' + (top - r.l).toFixed(2), dims, null); }
   }
+  // windows: width under the window, and a vertical chain at its side (sill from the floor, then window height), on the room side
+  for (const [x0, z0, x1, z1, y0, y1] of S.glass) {
+    const alongZ = (z1-z0) > (x1-x0), cx = (x0+x1)/2, cz = (z0+z1)/2, half = alongZ ? (x1-x0)/2 : (z1-z0)/2;
+    let side = 0, lvl = 0;
+    for (const sd of [1, -1]) {
+      const px = alongZ ? cx + sd*(half+0.4) : cx, pz = alongZ ? cz : cz + sd*(half+0.4);
+      const f = S.floors.find(f => f[0][0] <= px && px <= f[0][2] && f[0][1] <= pz && pz <= f[0][3]);
+      if (f) { side = sd; lvl = f[1]; break; }
+    }
+    if (!side) continue;
+    const off = half + 0.12, P = (a, y) => alongZ ? [cx + side*off, y, a] : [a, y, cz + side*off];
+    const a0 = alongZ ? z0 : x0, a1 = alongZ ? z1 : x1, ax = alongZ ? [0, 0, 1] : [1, 0, 0], e = a1 + 0.15;
+    dimLine(P(a0, y0-0.12), P(a1, y0-0.12), [0, -1, 0], (a1-a0).toFixed(2), dims, true);
+    dimLine(P(e, y0), P(e, y1), ax, 'H=' + (y1-y0).toFixed(2), dims, false);
+    if (y0 - lvl > 0.1) dimLine(P(e, lvl), P(e, y0), ax, 'אדן ' + (y0-lvl).toFixed(2), dims, false);
+  }
   storeys[key] = {grp, full, cut, glassFull, glassCut, frameFull, frameCut, ceil, S, stairs:st, dims};
 }
 // dimension text: plain plan-style lettering (no box), with a thin light halo so it reads on any floor

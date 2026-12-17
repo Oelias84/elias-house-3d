@@ -377,10 +377,18 @@ base.rotation.x = -Math.PI/2; base.position.y = -2.12; base.receiveShadow = true
 
 // ---------- labels ----------
 const labelsEl = $('labels'); const labels = [];
+// room size from its outline; height = underside of the ceiling (ground) or ground slab (basement) above the room's floor
+function roomDims(rm){
+  const r = rm.room, [x0, z0, x1, z1] = r.r, cx = (x0+x1)/2, cz = (z0+z1)/2;
+  const over = (rm.key === 'g' ? M.g.ceil : M.g.slabs) || [];
+  const ys = over.filter(b => b[0] <= cx && cx <= b[2] && b[1] <= cz && cz <= b[3] && b[4] > r.l).map(b => b[4]);
+  const f = n => n.toFixed(2);
+  return {wl: '\u2066' + f(x1-x0) + ' × ' + f(z1-z0) + '\u2069 מ׳', h: ys.length ? 'גובה ' + f(Math.min(...ys) - r.l) + ' מ׳' : ''};
+}
 for (const rm of roomMeshes) {
   const r = rm.room; const el = document.createElement('div'); el.className = 'lb';
   el.textContent = r.n;
-  if (r.a) { const s = document.createElement('span'); s.textContent = r.a.toLocaleString('he-IL', {maximumFractionDigits:1}) + ' מ״ר'; el.appendChild(s); }
+  { const d = roomDims(rm), s = document.createElement('span'); s.textContent = [d.wl, d.h].filter(Boolean).join(' · '); el.appendChild(s); }
   el.addEventListener('click', e => { e.stopPropagation(); select(rm); });
   labelsEl.appendChild(el);
   labels.push({rm, el, p:new THREE.Vector3((r.r[0]+r.r[2])/2, r.l+0.9, (r.r[1]+r.r[3])/2)});
@@ -393,7 +401,7 @@ function select(rm){
   labelsSorted = labels.slice().sort((a, b) => (b.rm === rm) - (a.rm === rm) || (b.rm.room.a || 4) - (a.rm.room.a || 4));
   for (const L of labels) L.el.classList.toggle('on', L.rm === rm);
   $('c-n').textContent = rm.room.n2 || rm.room.n;
-  $('c-d').textContent = [rm.key === 'g' ? 'קומת קרקע' : 'מרתף', 'מפלס ' + lvlTxt(rm.room.l), rm.room.a ? rm.room.a.toLocaleString('he-IL') + ' מ״ר (בקירוב)' : ''].filter(Boolean).join(' · ');
+  $('c-d').textContent = [rm.key === 'g' ? 'קומת קרקע' : 'מרתף', 'מפלס ' + lvlTxt(rm.room.l), roomDims(rm).wl, roomDims(rm).h].filter(Boolean).join(' · ');
   $('card').classList.add('show'); clearTimeout(cardTimer); cardTimer = setTimeout(clearSel, 6000);
 }
 function clearSel(){ if (selected) selected.mesh.visible = false; selected = null; for (const L of labels) L.el.classList.remove('on'); $('card').classList.remove('show'); }
